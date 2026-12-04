@@ -406,13 +406,18 @@ void MSWindowsDesks::destroyClass(ATOM windowClass) const
 
 HWND MSWindowsDesks::createWindow(ATOM windowClass, const wchar_t *name) const
 {
+  const DWORD exStyle =
+      m_isPrimary ? (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST) : (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
   HWND window = CreateWindowEx(
-      WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW, MAKEINTATOM(windowClass), name, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
+      exStyle, MAKEINTATOM(windowClass), name, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
       MSWindowsComputer::getWindowInstance(), nullptr
   );
   if (window == nullptr) {
     LOG_ERR("failed to create window: %d", GetLastError());
     throw DisplayOpenFailureException();
+  }
+  if (m_isPrimary) {
+    SetLayeredWindowAttributes(window, 0, 1, LWA_ALPHA);
   }
   return window;
 }
@@ -580,24 +585,9 @@ void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout)
     // map a window to hide the cursor and to use whatever keyboard
     // layout we choose rather than the keyboard layout of the last
     // active window.
-    int x, y, w, h;
-    if (desk->m_lowLevel) {
-      // with a low level hook the cursor will never budge so
-      // just a 1x1 window is sufficient.
-      x = m_xCenter;
-      y = m_yCenter;
-      w = 1;
-      h = 1;
-    } else {
-      // with regular hooks the cursor will jitter as it's moved
-      // by the user then back to the center by us.  to be sure
-      // we never lose it, cover all the monitors with the window.
-      x = m_x;
-      y = m_y;
-      w = m_w;
-      h = m_h;
-    }
-    SetWindowPos(desk->m_window, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Cover all monitors with an invisible layered capture window so Windows
+    // Precision Touchpad scroll hit-testing always lands on primaryDeskProc.
+    SetWindowPos(desk->m_window, HWND_TOPMOST, m_x, m_y, m_w, m_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
     // switch to requested keyboard layout
     ActivateKeyboardLayout(keyLayout, 0);
